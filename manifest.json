@@ -1,0 +1,10 @@
+{
+  "name": "WEREWOLF",
+  "short_name": "人狼ゲーム",
+  "description": "Offline Werewolf Game",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#151519",
+  "theme_color": "#151519"
+}
