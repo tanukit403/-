@@ -1672,3 +1672,4 @@ $("restartButton").addEventListener("click", () => {
 // -------------------------
 
 createPlayerInputs();
+createRoleSettings();
