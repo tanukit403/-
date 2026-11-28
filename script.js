@@ -1671,7 +1671,13 @@ $("restartButton").addEventListener("click", () => {
 // 起動
 // -------------------------
 
-window.addEventListener("DOMContentLoaded", () => {
+function initializeGame() {
   createPlayerInputs();
   createRoleSettings();
-});
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initializeGame);
+} else {
+  initializeGame();
+}
