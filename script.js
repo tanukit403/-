@@ -1671,5 +1671,7 @@ $("restartButton").addEventListener("click", () => {
 // 起動
 // -------------------------
 
-createPlayerInputs();
-createRoleSettings();
+window.addEventListener("DOMContentLoaded", () => {
+  createPlayerInputs();
+  createRoleSettings();
+});
