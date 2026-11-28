@@ -183,18 +183,62 @@ function createRoleSettings() {
     .forEach(role => {
       const row = document.createElement("div");
       row.className = "role-setting";
+      row.style.display = "flex";
+      row.style.alignItems = "flex-start";
+      row.style.justifyContent = "space-between";
+      row.style.gap = "12px";
+      row.style.padding = "12px";
+      row.style.marginBottom = "10px";
+      row.style.border = "1px solid rgba(215, 185, 149, 0.25)";
+      row.style.borderRadius = "10px";
 
       const info = document.createElement("div");
+      info.style.display = "flex";
+      info.style.flexDirection = "column";
+      info.style.alignItems = "flex-start";
+      info.style.flex = "1";
+      info.style.minWidth = "0";
 
-      const name = document.createElement("span");
+      const name = document.createElement("button");
+      name.type = "button";
       name.className = "role-name";
       name.textContent = role.name;
+      name.style.padding = "0";
+      name.style.border = "0";
+      name.style.background = "transparent";
+      name.style.color = "inherit";
+      name.style.font = "inherit";
+      name.style.fontWeight = "bold";
+      name.style.cursor = "pointer";
+      name.style.textAlign = "left";
 
       const faction = document.createElement("span");
       faction.className = "faction";
       faction.textContent = role.faction;
+      faction.style.fontSize = "0.8em";
+      faction.style.opacity = "0.7";
 
-      info.append(name, faction);
+      const detail = document.createElement("p");
+      detail.textContent = role.desc;
+      detail.hidden = true;
+      detail.style.margin = "8px 0 0";
+      detail.style.fontSize = "0.9em";
+      detail.style.lineHeight = "1.5";
+      detail.style.whiteSpace = "normal";
+
+      name.setAttribute("aria-expanded", "false");
+      name.addEventListener("click", () => {
+        detail.hidden = !detail.hidden;
+        name.setAttribute("aria-expanded", String(!detail.hidden));
+      });
+
+      info.append(name, faction, detail);
+
+      const controls = document.createElement("div");
+      controls.style.display = "flex";
+      controls.style.alignItems = "center";
+      controls.style.gap = "6px";
+      controls.style.flexShrink = "0";
 
       const input = document.createElement("input");
       input.type = "number";
@@ -202,10 +246,42 @@ function createRoleSettings() {
       input.max = 15;
       input.value = counts[role.name] || 0;
       input.dataset.role = role.name;
+      input.setAttribute("aria-label", `${role.name}の人数`);
+      input.style.width = "48px";
+      input.style.textAlign = "center";
+      input.style.padding = "6px 2px";
 
-      input.addEventListener("input", updateTotal);
+      const minus = document.createElement("button");
+      minus.type = "button";
+      minus.textContent = "－";
+      minus.setAttribute("aria-label", `${role.name}を1人減らす`);
+      minus.style.minWidth = "34px";
+      minus.style.padding = "6px";
 
-      row.append(info, input);
+      const plus = document.createElement("button");
+      plus.type = "button";
+      plus.textContent = "＋";
+      plus.setAttribute("aria-label", `${role.name}を1人増やす`);
+      plus.style.minWidth = "34px";
+      plus.style.padding = "6px";
+
+      minus.addEventListener("click", () => {
+        input.value = Math.max(0, (Number(input.value) || 0) - 1);
+        updateTotal();
+      });
+
+      plus.addEventListener("click", () => {
+        input.value = Math.min(15, (Number(input.value) || 0) + 1);
+        updateTotal();
+      });
+
+      input.addEventListener("input", () => {
+        input.value = Math.max(0, Math.min(15, Number(input.value) || 0));
+        updateTotal();
+      });
+
+      controls.append(minus, input, plus);
+      row.append(info, controls);
       $("roleSettings").appendChild(row);
     });
 
@@ -215,7 +291,7 @@ function createRoleSettings() {
 function updateTotal() {
   let total = 0;
 
-  $("roleSettings").querySelectorAll("input").forEach(input => {
+  $("roleSettings").querySelectorAll("input[data-role]").forEach(input => {
     total += Math.max(
       0,
       Math.min(15, Number(input.value) || 0)
@@ -352,7 +428,7 @@ function showRolePlayer() {
 }
 
 function showRole() {
-  const player = players[currentIndex];
+   const player = players[currentIndex];
 
   const displayRole = player.role === "バカ"
     ? player.shownRole
@@ -505,6 +581,16 @@ function showNightPlayer() {
   });
 }
 
+function hasNightAbility(player) {
+  const role = nightAbilityRole(player);
+
+  if (role === "人狼") return true;
+  if (["占い師", "騎士", "霊媒師", "工作員"].includes(role)) return true;
+  if (role === "ハンター" && !hunterUsed.includes(player.name)) return true;
+
+  return false;
+}
+
 function showPrivateNightAction(player) {
   showGame(
     `第${dayNumber}夜`,
@@ -512,12 +598,19 @@ function showPrivateNightAction(player) {
     "PRIVATE ACTION"
   );
 
+  // 1夜目は全員、役職行動をせず疑いアンケートだけ行う
+  if (dayNumber === 1) {
+    suspicionAction(player, nextNightPlayer);
+    return;
+  }
+
+  // 2夜目以降は、夜の能力がある役職だけ能力行動を行う
   if (player.role === "人狼") {
     wolfAction(player);
-  } else if (isVillage(player)) {
-    suspicionAction(player, () => roleAction(player));
-  } else {
+  } else if (hasNightAbility(player)) {
     roleAction(player);
+  } else {
+    suspicionAction(player, nextNightPlayer);
   }
 }
 
@@ -1579,4 +1672,3 @@ $("restartButton").addEventListener("click", () => {
 // -------------------------
 
 createPlayerInputs();
-createRoleSettings();
