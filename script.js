@@ -1,0 +1,1582 @@
+const $ = id => document.getElementById(id);
+
+// -------------------------
+// 役職一覧
+// -------------------------
+
+const roles = [
+  { name: "村人", faction: "村人陣営", desc: "特殊能力はありません。" },
+  { name: "人狼", faction: "人狼陣営", desc: "夜に襲撃先を選びます。" },
+  { name: "占い師", faction: "村人陣営", desc: "夜に1人を占い、陣営を確認します。吸血鬼を占うと死亡させます。" },
+  { name: "騎士", faction: "村人陣営", desc: "夜に1人を護衛します。自分自身も守れます。" },
+  { name: "霊媒師", faction: "村人陣営", desc: "死亡者の役職を確認し、その役職に降霊できます。" },
+  { name: "狂人", faction: "人狼陣営", desc: "人狼陣営です。人狼の襲撃対象になりません。" },
+  { name: "呪術師", faction: "村人陣営", desc: "処刑されたとき、生存者1人を道連れにします。" },
+  { name: "恋人", faction: "村人陣営", desc: "恋人同士は互いを知っています。片方が死亡すると、もう片方も後を追います。" },
+  { name: "吸血鬼", faction: "独立陣営", desc: "処刑か占いでしか死亡しません。他陣営の勝利時に生存していれば勝利します。" },
+  { name: "サイコキラー", faction: "人狼陣営", desc: "夜に自分の家を訪れたプレイヤーを返り討ちにします。" },
+  { name: "ハンター", faction: "村人陣営", desc: "ゲーム中1度だけ、夜に1人を攻撃できます。" },
+  { name: "バカ", faction: "村人陣営", desc: "別の村人役職だと思い込んでいますが、能力は正常に働きません。" },
+  { name: "工作員", faction: "人狼陣営", desc: "夜に1人を選び、占い師・騎士・ハンターの能力を妨害します。" },
+  { name: "密告者", faction: "人狼陣営", desc: "死亡時に1人を選び、陣営を偽って密告します。1/2で失敗し、本当の役職を伝えてしまいます。" },
+  { name: "殉教者", faction: "独立陣営", desc: "人狼の襲撃・道連れ・処刑で死亡した場合、他陣営の勝利時に勝利します。" }
+];
+
+const roleByName = name => roles.find(role => role.name === name);
+
+const villageDisguises = [
+  "占い師",
+  "騎士",
+  "霊媒師",
+  "呪術師",
+  "恋人",
+  "ハンター"
+];
+
+let counts = {};
+
+roles
+  .filter(role => role.name !== "村人")
+  .forEach(role => {
+    counts[role.name] = 0;
+  });
+
+counts["人狼"] = 1;
+counts["占い師"] = 1;
+
+// -------------------------
+// ゲーム状態
+// -------------------------
+
+let players = [];
+
+let currentIndex = 0;
+let nightOrder = [];
+let nightIndex = 0;
+
+let wolfVotes = [];
+let suspicionVotes = [];
+let executionVotes = [];
+
+let protectionTargets = [];
+let hunterAttacks = [];
+let hunterUsed = [];
+let workTargets = [];
+let seerTargets = [];
+let visitors = [];
+
+let nightDeaths = [];
+let executionDeaths = [];
+let pendingInformants = [];
+let publicEvents = [];
+
+let timerInterval = null;
+let timerSeconds = 300;
+let timerRunning = false;
+
+let dayNumber = 1;
+let gameEnded = false;
+let deathPhase = "none";
+
+const setupScreen = $("setupScreen");
+const revealScreen = $("revealScreen");
+const gameScreen = $("gameScreen");
+const endScreen = $("endScreen");
+
+// -------------------------
+// 共通処理
+// -------------------------
+
+function shuffle(array) {
+  for (let i = array.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [array[i], array[j]] = [array[j], array[i]];
+  }
+
+  return array;
+}
+
+function randomItem(array) {
+  return array[Math.floor(Math.random() * array.length)];
+}
+
+function livingPlayers() {
+  return players.filter(player => player.alive);
+}
+
+function findPlayer(name) {
+  return players.find(player => player.name === name);
+}
+
+function factionOf(player) {
+  const role = roleByName(player.role);
+  return role ? role.faction : "村人陣営";
+}
+
+function isVillage(player) {
+  return factionOf(player) === "村人陣営";
+}
+
+function isWolfTeam(player) {
+  return factionOf(player) === "人狼陣営";
+}
+
+function isIndependent(player) {
+  return factionOf(player) === "独立陣営";
+}
+
+function nightAbilityRole(player) {
+  return player.role === "バカ"
+    ? player.shownRole
+    : player.role;
+}
+
+function isBlocked(player) {
+  const abilityRole = nightAbilityRole(player);
+
+  return workTargets.includes(player.name) &&
+    ["占い師", "騎士", "ハンター"].includes(abilityRole);
+}
+
+function recordVisit(visitor, target) {
+  if (!visitor || !target || visitor === target) return;
+
+  visitors.push({
+    visitor: visitor.name,
+    target: target.name
+  });
+}
+
+// -------------------------
+// 初期設定
+// -------------------------
+
+function createPlayerInputs() {
+  const old = [...$("playerNames").querySelectorAll("input")]
+    .map(input => input.value);
+
+  $("playerNames").innerHTML = "";
+
+  const count = Math.max(
+    3,
+    Math.min(15, Number($("playerCount").value) || 5)
+  );
+
+  for (let i = 0; i < count; i++) {
+    const input = document.createElement("input");
+
+    input.placeholder = `プレイヤー${i + 1}`;
+    input.value = old[i] || `プレイヤー${i + 1}`;
+    input.maxLength = 12;
+
+    $("playerNames").appendChild(input);
+  }
+
+  updateTotal();
+}
+
+function createRoleSettings() {
+  $("roleSettings").innerHTML = "";
+
+  roles
+    .filter(role => role.name !== "村人")
+    .forEach(role => {
+      const row = document.createElement("div");
+      row.className = "role-setting";
+
+      const info = document.createElement("div");
+
+      const name = document.createElement("span");
+      name.className = "role-name";
+      name.textContent = role.name;
+
+      const faction = document.createElement("span");
+      faction.className = "faction";
+      faction.textContent = role.faction;
+
+      info.append(name, faction);
+
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = 0;
+      input.max = 15;
+      input.value = counts[role.name] || 0;
+      input.dataset.role = role.name;
+
+      input.addEventListener("input", updateTotal);
+
+      row.append(info, input);
+      $("roleSettings").appendChild(row);
+    });
+
+  updateTotal();
+}
+
+function updateTotal() {
+  let total = 0;
+
+  $("roleSettings").querySelectorAll("input").forEach(input => {
+    total += Math.max(
+      0,
+      Math.min(15, Number(input.value) || 0)
+    );
+  });
+
+  const count = Math.max(
+    3,
+    Math.min(15, Number($("playerCount").value) || 5)
+  );
+
+  $("roleTotal").textContent =
+    `役職合計：${total}人 / ${count}人　｜　村人：${count - total}人`;
+
+  $("roleTotal").style.color =
+    total > count ? "#ff7777" : "#d7b995";
+}
+
+// -------------------------
+// ゲーム開始
+// -------------------------
+
+function startGame() {
+  $("message").textContent = "";
+
+  const names = [...$("playerNames").querySelectorAll("input")]
+    .map(input => input.value.trim());
+
+  if (names.some(name => !name)) {
+    $("message").textContent = "全員の名前を入力してください。";
+    return;
+  }
+
+  if (new Set(names).size !== names.length) {
+    $("message").textContent = "プレイヤー名が重複しています。";
+    return;
+  }
+
+  const deck = [];
+  counts = {};
+
+  $("roleSettings").querySelectorAll("input").forEach(input => {
+    const amount = Math.max(
+      0,
+      Math.min(15, Number(input.value) || 0)
+    );
+
+    counts[input.dataset.role] = amount;
+
+    for (let i = 0; i < amount; i++) {
+      deck.push(input.dataset.role);
+    }
+  });
+
+  if (deck.length > names.length) {
+    $("message").textContent = "役職の人数が参加人数を超えています。";
+    return;
+  }
+
+  if (!counts["人狼"]) {
+    $("message").textContent = "人狼を最低1人設定してください。";
+    return;
+  }
+
+  if (counts["恋人"] % 2 !== 0) {
+    $("message").textContent = "恋人は0人、または偶数人数にしてください。";
+    return;
+  }
+
+  while (deck.length < names.length) {
+    deck.push("村人");
+  }
+
+  shuffle(deck);
+
+  players = names.map((name, i) => {
+    const role = deck[i];
+
+    return {
+      name,
+      role,
+      shownRole: role === "バカ"
+        ? randomItem(villageDisguises)
+        : null,
+      alive: true,
+      lover: null,
+      martyrQualified: false,
+      revealed: false
+    };
+  });
+
+  // 恋人を2人ずつペアにする
+  const lovers = players.filter(player => player.role === "恋人");
+
+  for (let i = 0; i < lovers.length; i += 2) {
+    lovers[i].lover = lovers[i + 1].name;
+    lovers[i + 1].lover = lovers[i].name;
+  }
+
+  shuffle(players);
+
+  currentIndex = 0;
+  dayNumber = 1;
+  gameEnded = false;
+
+  hunterUsed = [];
+  pendingInformants = [];
+  publicEvents = [];
+
+  setupScreen.classList.add("hidden");
+  gameScreen.classList.add("hidden");
+  endScreen.classList.add("hidden");
+  revealScreen.classList.remove("hidden");
+
+  showRolePlayer();
+}
+
+// -------------------------
+// 役職確認
+// -------------------------
+
+function showRolePlayer() {
+  $("currentPlayer").textContent =
+    players[currentIndex].name + "さん";
+
+  $("playerProgress").textContent =
+    `PLAYER ${currentIndex + 1} / ${players.length}`;
+
+  $("confirmArea").classList.remove("hidden");
+  $("roleArea").classList.add("hidden");
+
+  $("revealedRole").textContent = "";
+  $("roleDescription").textContent = "";
+}
+
+function showRole() {
+  const player = players[currentIndex];
+
+  const displayRole = player.role === "バカ"
+    ? player.shownRole
+    : player.role;
+
+  const role = roleByName(displayRole);
+
+  $("revealedRole").textContent = displayRole;
+
+  let description = role
+    ? role.desc
+    : "特殊な能力はありません。";
+
+  if (player.lover) {
+    description += `\nあなたの恋人は ${player.lover} さんです。`;
+  }
+
+  $("roleDescription").textContent = description;
+
+  $("confirmArea").classList.add("hidden");
+  $("roleArea").classList.remove("hidden");
+}
+
+function nextRolePlayer() {
+  currentIndex++;
+
+  if (currentIndex >= players.length) {
+    startNight();
+    return;
+  }
+
+  showRolePlayer();
+}
+
+// -------------------------
+// 画面共通
+// -------------------------
+
+function showGame(title, message = "", phase = "") {
+  revealScreen.classList.add("hidden");
+  setupScreen.classList.add("hidden");
+  endScreen.classList.add("hidden");
+  gameScreen.classList.remove("hidden");
+
+  $("phaseLabel").textContent = phase;
+  $("gameTitle").textContent = title;
+  $("gameMessage").textContent = message;
+  $("gameContent").innerHTML = "";
+}
+
+function addButton(label, callback, parent = $("gameContent")) {
+  const button = document.createElement("button");
+
+  button.textContent = label;
+  button.addEventListener("click", callback);
+
+  parent.appendChild(button);
+
+  return button;
+}
+
+function choosePlayer(message, candidates, callback) {
+  $("gameMessage").textContent = message;
+  $("gameContent").innerHTML = "";
+
+  const list = document.createElement("div");
+  list.className = "choice-list";
+
+  candidates.forEach(player => {
+    const button = document.createElement("button");
+
+    button.textContent = player.name;
+
+    button.addEventListener("click", () => {
+      callback(player);
+    });
+
+    list.appendChild(button);
+  });
+
+  $("gameContent").appendChild(list);
+}
+
+// -------------------------
+// 夜
+// -------------------------
+
+function startNight() {
+  clearInterval(timerInterval);
+  timerRunning = false;
+  timerInterval = null;
+
+  wolfVotes = [];
+  suspicionVotes = [];
+
+  protectionTargets = [];
+  hunterAttacks = [];
+  workTargets = [];
+  seerTargets = [];
+  visitors = [];
+
+  nightDeaths = [];
+  publicEvents = [];
+
+  deathPhase = "night";
+
+  nightOrder = shuffle(livingPlayers().slice());
+
+  // 工作員を先に行動させる
+  nightOrder.sort((a, b) => {
+    return Number(b.role === "工作員") -
+      Number(a.role === "工作員");
+  });
+
+  nightIndex = 0;
+
+  showGame(
+    `第${dayNumber}夜`,
+    "夜になりました。",
+    "NIGHT PHASE"
+  );
+
+  showNightPlayer();
+}
+
+function showNightPlayer() {
+  $("gameContent").innerHTML = "";
+
+  if (nightIndex >= nightOrder.length) {
+    finishNight();
+    return;
+  }
+
+  const player = nightOrder[nightIndex];
+
+  if (!player.alive) {
+    nightIndex++;
+    showNightPlayer();
+    return;
+  }
+
+  showGame(
+    `第${dayNumber}夜`,
+    `${player.name}さんですか？\n夜の行動を確認してください。`,
+    "NIGHT PHASE"
+  );
+
+  addButton("確認する", () => {
+    showPrivateNightAction(player);
+  });
+}
+
+function showPrivateNightAction(player) {
+  showGame(
+    `第${dayNumber}夜`,
+    `${player.name}さんのターンです。`,
+    "PRIVATE ACTION"
+  );
+
+  if (player.role === "人狼") {
+    wolfAction(player);
+  } else if (isVillage(player)) {
+    suspicionAction(player, () => roleAction(player));
+  } else {
+    roleAction(player);
+  }
+}
+
+function nextNightPlayer() {
+  nightIndex++;
+  showNightPlayer();
+}
+
+// 村人陣営の疑い票
+function suspicionAction(player, callback) {
+  const candidates = livingPlayers().filter(p => p !== player);
+
+  if (!candidates.length) {
+    callback();
+    return;
+  }
+
+  choosePlayer(
+    "人狼だと思う相手を1人選んでください。",
+    candidates,
+    target => {
+      suspicionVotes.push(target.name);
+      callback();
+    }
+  );
+}
+
+// 人狼の襲撃投票
+function wolfAction(player) {
+  const candidates = livingPlayers().filter(p =>
+    p.role !== "人狼" &&
+    p.role !== "狂人"
+  );
+
+  if (!candidates.length) {
+    finishPlayerNight(player);
+    return;
+  }
+
+  choosePlayer(
+    "襲撃する相手を選んでください。",
+    candidates,
+    target => {
+      wolfVotes.push({
+        voter: player.name,
+        target: target.name
+      });
+
+      finishPlayerNight(player);
+    }
+  );
+}
+
+// 役職別行動
+function roleAction(player) {
+  if (isBlocked(player)) {
+    showGame(
+      "能力妨害",
+      "工作員によって、今夜の能力が妨害されました。",
+      "PRIVATE RESULT"
+    );
+
+    addButton("確認して次へ", () => finishPlayerNight(player));
+    return;
+  }
+
+  if (player.role === "工作員") {
+    workAgentAction(player);
+    return;
+  }
+
+  const role = nightAbilityRole(player);
+  const isBaka = player.role === "バカ";
+
+  if (role === "占い師") {
+    seerAction(player, isBaka);
+  } else if (role === "騎士") {
+    knightAction(player, isBaka);
+  } else if (role === "霊媒師") {
+    mediumAction(player, isBaka);
+  } else if (role === "ハンター" && !hunterUsed.includes(player.name)) {
+    hunterAction(player, isBaka);
+  } else {
+    finishPlayerNight(player);
+  }
+}
+
+// 工作員
+function workAgentAction(player) {
+  const candidates = livingPlayers().filter(p => p !== player);
+
+  if (!candidates.length) {
+    finishPlayerNight(player);
+    return;
+  }
+
+  choosePlayer(
+    "能力を妨害する相手を1人選んでください。",
+    candidates,
+    target => {
+      workTargets.push(target.name);
+      recordVisit(player, target);
+
+      showGame(
+        "工作員",
+        `${target.name}さんを妨害対象にしました。`,
+        "PRIVATE RESULT"
+      );
+
+      addButton("次へ", () => finishPlayerNight(player));
+    }
+  );
+}
+
+// 占い師
+function seerAction(player, isBaka) {
+  const candidates = livingPlayers().filter(p => p !== player);
+
+  if (!candidates.length) {
+    finishPlayerNight(player);
+    return;
+  }
+
+  choosePlayer(
+    "占う相手を選んでください。",
+    candidates,
+    target => {
+      recordVisit(player, target);
+
+      let result;
+
+      if (isBaka) {
+        result = randomItem([
+          "人狼陣営です。",
+          "村人です。",
+          "独立陣営です。"
+        ]);
+      } else if (target.role === "吸血鬼") {
+        result = "吸血鬼です。";
+        seerTargets.push(target.name);
+      } else if (target.role === "バカ") {
+        result = "村人です。";
+      } else if (isWolfTeam(target)) {
+        result = "人狼陣営です。";
+      } else if (isVillage(target)) {
+        result = "村人陣営です。";
+      } else {
+        result = "独立陣営です。";
+      }
+
+      showGame(
+        "占い結果",
+        `${target.name}さんの結果：${result}`,
+        "PRIVATE RESULT"
+      );
+
+      addButton("確認して次へ", () => finishPlayerNight(player));
+    }
+  );
+}
+
+// 騎士
+function knightAction(player, isBaka) {
+  // 自分自身も護衛対象にできる
+  const candidates = livingPlayers();
+
+  if (!candidates.length) {
+    finishPlayerNight(player);
+    return;
+  }
+
+  choosePlayer(
+    "守る相手を選んでください。",
+    candidates,
+    target => {
+      if (!isBaka) {
+        protectionTargets.push(target.name);
+      }
+
+      recordVisit(player, target);
+
+      showGame(
+        "騎士",
+        isBaka
+          ? `${target.name}さんを守ることにしました。`
+          : `${target.name}さんを護衛します。`,
+        "PRIVATE RESULT"
+      );
+
+      addButton("次へ", () => finishPlayerNight(player));
+    }
+  );
+}
+
+// 霊媒師
+function mediumAction(player, isBaka) {
+  const dead = players.filter(p => !p.alive);
+
+  if (!dead.length) {
+    showGame(
+      "霊媒師",
+      "現在、確認できる死亡者はいません。",
+      "PRIVATE ACTION"
+    );
+
+    addButton("次へ", () => finishPlayerNight(player));
+    return;
+  }
+
+  choosePlayer(
+    "役職を確認する死亡者を選んでください。",
+    dead,
+    target => {
+      const resultRole = isBaka
+        ? randomItem(roles.map(role => role.name))
+        : target.role;
+
+      showGame(
+        "霊媒結果",
+        `${target.name}さんの役職は「${resultRole}」でした。`,
+        "PRIVATE RESULT"
+      );
+
+      addButton(
+        isBaka ? "この役職に降霊する" : "この役職に降霊する",
+        () => {
+          if (isBaka) {
+            showGame(
+              "降霊失敗",
+              "何も起こりませんでした。",
+              "PRIVATE RESULT"
+            );
+
+            addButton("次へ", () => finishPlayerNight(player));
+            return;
+          }
+
+          // 霊媒師から死亡者の役職へ完全に変化
+          player.role = target.role;
+
+          player.shownRole = player.role === "バカ"
+            ? randomItem(villageDisguises)
+            : null;
+
+          showGame(
+            "降霊完了",
+            `次の夜から「${target.role}」になります。\nあなたは霊媒師ではなくなりました。`,
+            "PRIVATE RESULT"
+          );
+
+          addButton("次へ", () => finishPlayerNight(player));
+        }
+      );
+
+      addButton(
+        "霊媒師のままでいる",
+        () => finishPlayerNight(player)
+      );
+    }
+  );
+}
+
+// ハンター
+function hunterAction(player, isBaka) {
+  const candidates = livingPlayers().filter(p => p !== player);
+
+  if (!candidates.length) {
+    finishPlayerNight(player);
+    return;
+  }
+
+  showGame(
+    "ハンター",
+    "今夜、1度だけの攻撃能力を使用できます。",
+    "PRIVATE ACTION"
+  );
+
+  addButton("今回は使わない", () => finishPlayerNight(player));
+
+  const list = document.createElement("div");
+  list.className = "choice-list";
+
+  candidates.forEach(target => {
+    const button = document.createElement("button");
+    button.textContent = target.name;
+
+    button.addEventListener("click", () => {
+      hunterUsed.push(player.name);
+
+      recordVisit(player, target);
+
+      if (!isBaka) {
+        hunterAttacks.push({
+          hunter: player.name,
+          target: target.name
+        });
+      }
+
+      showGame(
+        "ハンター",
+        `${target.name}さんを選びました。`,
+        "PRIVATE RESULT"
+      );
+
+      addButton("次へ", () => finishPlayerNight(player));
+    });
+
+    list.appendChild(button);
+  });
+
+  $("gameContent").appendChild(list);
+}
+
+function finishPlayerNight(player) {
+  showGame(
+    "行動完了",
+    `${player.name}さんの夜の確認が終わりました。`,
+    "PRIVATE ACTION"
+  );
+
+  addButton("次の人へ", nextNightPlayer);
+}
+
+// -------------------------
+// 死亡処理
+// -------------------------
+
+function killPlayer(player, reason, options = {}) {
+  if (!player || !player.alive) return false;
+
+  // 吸血鬼は処刑と占い以外では死亡しない
+  if (
+    player.role === "吸血鬼" &&
+    reason !== "処刑" &&
+    reason !== "占い"
+  ) {
+    if (options.chain && !player.revealed) {
+      player.revealed = true;
+
+      publicEvents.push(
+        `${player.name}さんは吸血鬼だと判明しました。`
+      );
+    }
+
+    return false;
+  }
+
+  player.alive = false;
+
+  const death = {
+    name: player.name,
+    role: player.role,
+    reason
+  };
+
+  if (deathPhase === "execution") {
+    executionDeaths.push(death);
+  } else if (deathPhase === "night") {
+    nightDeaths.push(death);
+  }
+
+  // 殉教者の勝利資格
+  if (
+    player.role === "殉教者" &&
+    [
+      "人狼の襲撃",
+      "恋人の後追い",
+      "呪術師の道連れ",
+      "処刑"
+    ].includes(reason)
+  ) {
+    player.martyrQualified = true;
+  }
+
+  // 密告者の死亡時能力
+  if (player.role === "密告者") {
+    pendingInformants.push(player);
+  }
+
+  // 恋人の後追い
+  if (player.lover) {
+    const lover = findPlayer(player.lover);
+
+    if (lover && lover.alive) {
+      killPlayer(
+        lover,
+        "恋人の後追い",
+        { chain: true }
+      );
+    }
+  }
+
+  return true;
+}
+
+// -------------------------
+// 夜の結果処理
+// -------------------------
+
+function finishNight() {
+  // 人狼の最多投票先を決める
+  let wolfTarget = null;
+
+  if (wolfVotes.length) {
+    const tally = {};
+
+    wolfVotes.forEach(vote => {
+      tally[vote.target] = (tally[vote.target] || 0) + 1;
+    });
+
+    const max = Math.max(...Object.values(tally));
+
+    const tied = Object.keys(tally)
+      .filter(name => tally[name] === max);
+
+    wolfTarget = findPlayer(
+      randomItem(tied)
+    );
+
+    // 実際に襲撃先に選ばれた相手への投票者が訪問者になる
+    wolfVotes
+      .filter(vote => vote.target === wolfTarget.name)
+      .forEach(vote => {
+        visitors.push({
+          visitor: vote.voter,
+          target: wolfTarget.name
+        });
+      });
+  }
+
+  // サイコキラーへの訪問者を返り討ちにする
+  const psychos = players.filter(
+    p => p.alive && p.role === "サイコキラー"
+  );
+
+  psychos.forEach(psycho => {
+    const attackers = visitors.filter(
+      visit => visit.target === psycho.name
+    );
+
+    const alreadyKilled = new Set();
+
+    attackers.forEach(visit => {
+      if (alreadyKilled.has(visit.visitor)) return;
+
+      alreadyKilled.add(visit.visitor);
+
+      killPlayer(
+        findPlayer(visit.visitor),
+        "サイコキラーの反撃"
+      );
+    });
+  });
+
+  // 占いによる吸血鬼の死亡
+  seerTargets.forEach(name => {
+    killPlayer(findPlayer(name), "占い");
+  });
+
+  // 人狼の襲撃
+  if (
+    wolfTarget &&
+    wolfTarget.alive &&
+    !protectionTargets.includes(wolfTarget.name)
+  ) {
+    killPlayer(wolfTarget, "人狼の襲撃");
+  }
+
+  // ハンターの攻撃
+  hunterAttacks.forEach(attack => {
+    const target = findPlayer(attack.target);
+
+    if (
+      target &&
+      target.alive &&
+      !protectionTargets.includes(target.name)
+    ) {
+      killPlayer(target, "ハンターの襲撃");
+    }
+  });
+
+  const suspicionTally = {};
+
+  suspicionVotes.forEach(name => {
+    suspicionTally[name] = (suspicionTally[name] || 0) + 1;
+  });
+
+  const maxSuspicion = Object.keys(suspicionTally).length
+    ? Math.max(...Object.values(suspicionTally))
+    : 0;
+
+  const mostSuspected = Object.keys(suspicionTally)
+    .filter(name => suspicionTally[name] === maxSuspicion);
+
+  const deaths = nightDeaths.slice();
+
+  deathPhase = "none";
+
+  // 密告者の遺言を処理してから朝を迎える
+  processPendingInformants(() => {
+    morningReport(deaths, mostSuspected, maxSuspicion);
+  });
+}
+
+// -------------------------
+// 密告者
+// -------------------------
+
+function processPendingInformants(callback) {
+  if (!pendingInformants.length) {
+    callback();
+    return;
+  }
+
+  const informant = pendingInformants.shift();
+  const candidates = livingPlayers();
+
+  showGame(
+    "密告者の遺言",
+    `${informant.name}さんが最後の密告を残します。`,
+    "LAST WORD"
+  );
+
+  if (!candidates.length) {
+    showInformantEvent(
+      informant,
+      null,
+      null,
+      () => processPendingInformants(callback)
+    );
+
+    return;
+  }
+
+  choosePlayer(
+    "密告する相手を1人選んでください。",
+    candidates,
+    target => {
+      let claim;
+
+      // 50%で失敗。本当の役職を伝えてしまう
+      if (Math.random() < 0.5) {
+        claim = target.role;
+      } else {
+        // 成功時は陣営を逆に伝える
+        claim = isWolfTeam(target)
+          ? "村人"
+          : "人狼";
+      }
+
+      showInformantEvent(
+        informant,
+        target,
+        claim,
+        () => processPendingInformants(callback)
+      );
+    }
+  );
+}
+
+function showInformantEvent(informant, target, claim, callback) {
+  showGame(
+    "密告者の遺言",
+    "",
+    "LAST WORD"
+  );
+
+  const event = document.createElement("div");
+  event.className = "informant-event";
+
+  const label = document.createElement("div");
+  label.className = "event-label";
+  label.textContent = "LAST WORD";
+
+  const role = document.createElement("div");
+  role.className = "informant-role";
+  role.textContent = "密告者";
+
+  const name = document.createElement("div");
+  name.className = "informant-name";
+  name.textContent = `${informant.name}さん`;
+
+  const message = document.createElement("div");
+  message.className = "informant-message";
+
+  const targetName = document.createElement("div");
+  targetName.className = "informant-target";
+
+  const claimText = document.createElement("div");
+  claimText.className = "informant-claim";
+
+  const ending = document.createElement("div");
+  ending.className = "informant-ending";
+
+  if (target && claim) {
+    message.textContent = "最後に、こう言い残しました。";
+    targetName.textContent = `${target.name}さんは`;
+    claimText.textContent = `${claim}だ！`;
+    ending.textContent = "と言い残して死亡しました。";
+  } else {
+    message.textContent = "密告できる相手はいませんでした。";
+    ending.textContent = "と言い残して死亡しました。";
+  }
+
+  event.append(
+    label,
+    role,
+    name,
+    message,
+    targetName,
+    claimText,
+    ending
+  );
+
+  $("gameContent").appendChild(event);
+
+  addButton("密告を公開して次へ", callback);
+}
+
+// -------------------------
+// 朝
+// -------------------------
+
+function morningReport(deaths, suspected, votes) {
+  showGame(
+    `第${dayNumber}日目の朝`,
+    "夜が明けました。",
+    "MORNING"
+  );
+
+  let message = "";
+
+  if (deaths.length) {
+    message += "死亡者：\n";
+
+    deaths.forEach(death => {
+      message += `${death.name}さん\n`;
+    });
+  } else {
+    message += "昨夜の死亡者はいません。\n";
+  }
+
+  if (votes > 0) {
+    message += "\n最も疑われている人：\n";
+    message += suspected.join("、");
+    message += `（${votes}票）`;
+  } else {
+    message += "\n疑い票はありませんでした。";
+  }
+
+  $("gameMessage").textContent = message;
+
+  publicEvents.forEach(eventText => {
+    const event = document.createElement("div");
+    event.className = "public-event";
+    event.textContent = eventText;
+
+    $("gameContent").appendChild(event);
+  });
+
+  addButton("昼の議論へ", () => {
+    const result = checkWinner();
+
+    if (result) {
+      endGame(result);
+    } else {
+      startDay();
+    }
+  });
+}
+
+// -------------------------
+// 昼の議論タイマー
+// -------------------------
+
+function startDay() {
+  timerSeconds = 300;
+  timerRunning = false;
+  timerInterval = null;
+
+  showGame(
+    `第${dayNumber}日目`,
+    "議論を開始できます。",
+    "DAY PHASE"
+  );
+
+  const settings = document.createElement("div");
+  settings.className = "timer-settings";
+
+  const minutes = document.createElement("input");
+  minutes.type = "number";
+  minutes.min = 0;
+  minutes.max = 99;
+  minutes.value = 5;
+  minutes.placeholder = "分";
+
+  const seconds = document.createElement("input");
+  seconds.type = "number";
+  seconds.min = 0;
+  seconds.max = 59;
+  seconds.value = 0;
+  seconds.placeholder = "秒";
+
+  settings.append(minutes, seconds);
+  $("gameContent").appendChild(settings);
+
+  const timer = document.createElement("div");
+  timer.className = "timer";
+  timer.textContent = "05:00";
+
+  $("gameContent").appendChild(timer);
+
+  function updateTimer() {
+    timer.textContent =
+      `${String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:` +
+      `${String(timerSeconds % 60).padStart(2, "0")}`;
+  }
+
+  addButton("開始 / 再開", () => {
+    if (timerRunning) return;
+
+    if (timerSeconds === 300 && !timerInterval) {
+      timerSeconds = Math.max(
+        0,
+        Number(minutes.value) * 60 + Number(seconds.value)
+      );
+
+      updateTimer();
+    }
+
+    timerRunning = true;
+
+    timerInterval = setInterval(() => {
+      timerSeconds--;
+      updateTimer();
+
+      if (timerSeconds <= 0) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+        timerRunning = false;
+        showDayFinished();
+      }
+    }, 1000);
+  });
+
+  addButton("一時停止", () => {
+    clearInterval(timerInterval);
+    timerInterval = null;
+    timerRunning = false;
+  });
+
+  addButton("リセット", () => {
+    clearInterval(timerInterval);
+    timerInterval = null;
+    timerRunning = false;
+
+    timerSeconds = Math.max(
+      0,
+      Number(minutes.value) * 60 + Number(seconds.value)
+    );
+
+    updateTimer();
+  });
+
+  addButton("議論を終了して投票へ", () => {
+    clearInterval(timerInterval);
+    timerInterval = null;
+    timerRunning = false;
+    showDayFinished();
+  });
+}
+
+function showDayFinished() {
+  clearInterval(timerInterval);
+  timerInterval = null;
+  timerRunning = false;
+
+  showGame(
+    "議論終了",
+    "処刑投票を開始します。",
+    "VOTING"
+  );
+
+  addButton("投票へ進む", startExecutionVote);
+}
+
+// -------------------------
+// 処刑投票
+// -------------------------
+
+function startExecutionVote() {
+  executionVotes = [];
+  executionDeaths = [];
+  publicEvents = [];
+
+  showGame(
+    "処刑投票",
+    "生存者が順番に投票します。",
+    "EXECUTION VOTE"
+  );
+
+  executionVotePlayer(0);
+}
+
+function executionVotePlayer(index) {
+  const alive = livingPlayers();
+
+  if (index >= alive.length) {
+    finishExecutionVote();
+    return;
+  }
+
+  const voter = alive[index];
+  const candidates = alive.filter(p => p !== voter);
+
+  showGame(
+    "処刑投票",
+    `${voter.name}さんですか？\n投票する相手を確認してください。`,
+    `VOTE ${index + 1}/${alive.length}`
+  );
+
+  addButton("投票する", () => {
+    choosePlayer(
+      "処刑する相手を1人選んでください。",
+      candidates,
+      target => {
+        executionVotes.push(target.name);
+
+        showGame(
+          "投票完了",
+          `${voter.name}さんの投票を受け付けました。`,
+          "PRIVATE VOTE"
+        );
+
+        addButton(
+          "次の人へ",
+          () => executionVotePlayer(index + 1)
+        );
+      }
+    );
+  });
+}
+
+function finishExecutionVote() {
+  const tally = {};
+
+  executionVotes.forEach(name => {
+    tally[name] = (tally[name] || 0) + 1;
+  });
+
+  const max = Math.max(...Object.values(tally));
+
+  const tied = Object.keys(tally)
+    .filter(name => tally[name] === max);
+
+  if (tied.length > 1) {
+    showGame(
+      "投票結果",
+      `同票になりました。\n${tied.join("、")}\n今回は処刑なしです。`,
+      "VOTE RESULT"
+    );
+
+    addButton("次の夜へ", () => {
+      dayNumber++;
+      startNight();
+    });
+
+    return;
+  }
+
+  const executed = findPlayer(tied[0]);
+
+  deathPhase = "execution";
+
+  killPlayer(executed, "処刑");
+
+  if (
+    executed.role === "呪術師" &&
+    livingPlayers().length > 0
+  ) {
+    showGame(
+      "呪術師の能力",
+      `${executed.name}さんは呪術師でした。\n道連れにする相手を選んでください。`,
+      "SPECIAL ABILITY"
+    );
+
+    choosePlayer(
+      "道連れにする相手を選んでください。",
+      livingPlayers(),
+      target => {
+        killPlayer(
+          target,
+          "呪術師の道連れ",
+          { chain: true }
+        );
+
+        afterExecution();
+      }
+    );
+
+    return;
+  }
+
+  afterExecution();
+}
+
+function afterExecution() {
+  deathPhase = "none";
+
+  processPendingInformants(() => {
+    const deaths = executionDeaths.slice();
+
+    showGame(
+      "処刑結果",
+      deaths.length
+        ? deaths.map(d => `${d.name}さんが死亡しました。`).join("\n")
+        : "処刑結果を確定しました。",
+      "EXECUTION RESULT"
+    );
+
+    publicEvents.forEach(eventText => {
+      const event = document.createElement("div");
+      event.className = "public-event";
+      event.textContent = eventText;
+
+      $("gameContent").appendChild(event);
+    });
+
+    addButton("勝敗を確認", () => {
+      const result = checkWinner();
+
+      if (result) {
+        endGame(result);
+      } else {
+        dayNumber++;
+        startNight();
+      }
+    });
+  });
+}
+
+// -------------------------
+// 勝敗判定
+// -------------------------
+
+function checkWinner() {
+  const alive = livingPlayers();
+
+  const werewolves = alive.filter(
+    p => p.role === "人狼"
+  ).length;
+
+  const wolfTeam = alive.filter(
+    p => isWolfTeam(p)
+  ).length;
+
+  const village = alive.filter(
+    p => isVillage(p)
+  ).length;
+
+  // 人狼が全滅したら村人陣営の勝利
+  let factionWinner = null;
+
+  if (werewolves === 0) {
+    factionWinner = "村人陣営の勝利";
+  } else if (wolfTeam >= village) {
+    factionWinner = "人狼陣営の勝利";
+  }
+
+  if (!factionWinner) {
+    return null;
+  }
+
+  const winners = [factionWinner];
+
+  // 吸血鬼は勝利時に生存していれば同時勝利
+  if (alive.some(p => p.role === "吸血鬼")) {
+    winners.push("吸血鬼の勝利");
+  }
+
+  // 殉教者は指定された死因で死亡していれば同時勝利
+  if (players.some(
+    p => p.role === "殉教者" &&
+      !p.alive &&
+      p.martyrQualified
+  )) {
+    winners.push("殉教者の勝利");
+  }
+
+  return winners;
+}
+
+// -------------------------
+// ゲーム終了
+// -------------------------
+
+function endGame(winners) {
+  clearInterval(timerInterval);
+  timerInterval = null;
+  gameEnded = true;
+
+  gameScreen.classList.add("hidden");
+  endScreen.classList.remove("hidden");
+
+  $("winner").textContent = winners.join("\n");
+
+  $("finalPlayers").innerHTML = "";
+
+  players.forEach(player => {
+    const row = document.createElement("div");
+    row.className = "player-result";
+
+    let roleText = player.role;
+
+    if (player.role === "バカ") {
+      roleText += `（偽装役職：${player.shownRole}）`;
+    }
+
+    row.textContent =
+      `${player.name}：${roleText}（${player.alive ? "生存" : "死亡"}）`;
+
+    row.classList.add(player.alive ? "alive" : "dead");
+
+    $("finalPlayers").appendChild(row);
+  });
+}
+
+// -------------------------
+// ボタン接続
+// -------------------------
+
+$("playerCount").addEventListener("change", () => {
+  $("playerCount").value = Math.max(
+    3,
+    Math.min(15, Number($("playerCount").value) || 5)
+  );
+
+  createPlayerInputs();
+});
+
+$("startButton").addEventListener("click", startGame);
+
+$("showRoleButton").addEventListener("click", showRole);
+
+$("nextPlayerButton").addEventListener("click", nextRolePlayer);
+
+$("restartButton").addEventListener("click", () => {
+  clearInterval(timerInterval);
+  timerInterval = null;
+
+  endScreen.classList.add("hidden");
+  gameScreen.classList.add("hidden");
+  revealScreen.classList.add("hidden");
+  setupScreen.classList.remove("hidden");
+});
+
+// -------------------------
+// 起動
+// -------------------------
+
+createPlayerInputs();
+createRoleSettings();

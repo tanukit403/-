@@ -1,0 +1,69 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WEREWOLF</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>WEREWOLF</h1>
+    <p>THE NIGHT IS COMING</p>
+  </header>
+
+  <main>
+    <section id="setupScreen" class="panel">
+      <h2>GAME SETUP</h2>
+
+      <label>参加人数</label>
+      <input id="playerCount" type="number" min="3" max="15" value="5">
+
+      <h3>プレイヤー名</h3>
+      <div id="playerNames"></div>
+
+      <h3>役職設定</h3>
+      <div id="roleSettings"></div>
+      <p id="roleTotal"></p>
+
+      <p id="message" class="message"></p>
+      <button id="startButton">ゲーム開始</button>
+    </section>
+
+    <section id="revealScreen" class="panel hidden">
+      <h2>ROLE CHECK</h2>
+      <p id="playerProgress"></p>
+      <h3 id="currentPlayer"></h3>
+
+      <div id="confirmArea">
+        <p>あなたの役職を確認しますか？</p>
+        <button id="showRoleButton">役職を表示</button>
+      </div>
+
+      <div id="roleArea" class="hidden">
+        <p>あなたの役職</p>
+        <h2 id="revealedRole"></h2>
+        <p id="roleDescription"></p>
+        <button id="nextPlayerButton">確認完了</button>
+      </div>
+    </section>
+
+    <section id="gameScreen" class="panel hidden">
+      <p id="phaseLabel" class="phase-label"></p>
+      <h2 id="gameTitle"></h2>
+      <div id="gameMessage"></div>
+      <div id="gameContent"></div>
+    </section>
+
+    <section id="endScreen" class="panel hidden">
+      <h2>GAME OVER</h2>
+      <h1 id="winner"></h1>
+      <div id="finalPlayers"></div>
+      <button id="restartButton">設定に戻る</button>
+    </section>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>

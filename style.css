@@ -1,0 +1,330 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top, #303039 0%, #151519 55%, #09090b 100%);
+  color: #eee9e4;
+  font-family: "Yu Gothic", "Meiryo", sans-serif;
+  padding: 20px;
+}
+
+header {
+  text-align: center;
+  margin: 15px 0 30px;
+  letter-spacing: 5px;
+}
+
+header h1 {
+  font-size: 34px;
+  margin: 0;
+  color: #d7c1a6;
+}
+
+header p {
+  font-size: 10px;
+  color: #82766b;
+  letter-spacing: 4px;
+}
+
+main {
+  max-width: 600px;
+  margin: auto;
+}
+
+.panel {
+  background: rgba(30, 29, 33, 0.96);
+  border: 1px solid #51463e;
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: 0 10px 35px #0008;
+}
+
+h2 {
+  color: #d7b995;
+  letter-spacing: 2px;
+  text-align: center;
+}
+
+h3 {
+  color: #d9c7b5;
+}
+
+label {
+  display: block;
+  margin: 16px 0 7px;
+}
+
+input {
+  width: 100%;
+  padding: 12px;
+  background: #17171b;
+  color: white;
+  border: 1px solid #61544a;
+  border-radius: 6px;
+  font-size: 16px;
+}
+
+button {
+  width: 100%;
+  padding: 14px;
+  margin-top: 12px;
+  border: 1px solid #92775f;
+  border-radius: 6px;
+  background: #6e5140;
+  color: white;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #89674e;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.hidden {
+  display: none !important;
+}
+
+#playerNames {
+  display: grid;
+  gap: 8px;
+}
+
+.role-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 9px 0;
+  border-bottom: 1px solid #39363a;
+}
+
+.role-setting input {
+  width: 75px;
+}
+
+.role-name {
+  font-weight: bold;
+}
+
+.faction {
+  display: block;
+  color: #a99b8e;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+#roleTotal {
+  color: #d7b995;
+  text-align: right;
+  font-size: 13px;
+}
+
+.message {
+  color: #ff9292;
+  text-align: center;
+}
+
+#playerProgress {
+  text-align: center;
+  color: #a99b8e;
+}
+
+#currentPlayer {
+  text-align: center;
+  font-size: 27px;
+  margin: 30px 0;
+}
+
+#roleArea {
+  text-align: center;
+  padding: 20px 0;
+}
+
+#revealedRole {
+  font-size: 34px;
+  color: #e2c29e;
+}
+
+.phase-label {
+  text-align: center;
+  color: #b5a08a;
+  letter-spacing: 4px;
+}
+
+#gameTitle {
+  font-size: 30px;
+}
+
+#gameMessage {
+  text-align: center;
+  line-height: 1.8;
+  white-space: pre-line;
+  margin: 20px 0;
+}
+
+.choice-list {
+  display: grid;
+  gap: 9px;
+  margin-top: 20px;
+}
+
+.choice-list button {
+  margin: 0;
+  background: #29272b;
+  border-color: #66584d;
+}
+
+.choice-list button.selected {
+  background: #806044;
+  border-color: #d8b38b;
+}
+
+.timer {
+  font-size: 64px;
+  text-align: center;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+  margin: 25px 0;
+}
+
+.timer-settings {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.timer-settings input {
+  width: 50%;
+}
+
+.small-note {
+  color: #a99b8e;
+  font-size: 13px;
+  text-align: center;
+}
+
+.player-result {
+  padding: 10px;
+  border-bottom: 1px solid #51463e;
+}
+
+.dead {
+  color: #8d7777;
+  text-decoration: line-through;
+}
+
+.alive {
+  color: #d7d0c6;
+}
+
+#finalPlayers {
+  margin: 20px 0;
+}
+
+/* 密告者の特別演出 */
+
+.informant-event {
+  margin: 25px 0;
+  padding: 28px 16px;
+  text-align: center;
+  background:
+    radial-gradient(circle at center, #382a29 0%, #201b20 65%, #17171b 100%);
+  border: 1px solid #95604d;
+  border-radius: 10px;
+  box-shadow: 0 0 25px #0008;
+}
+
+.informant-event .event-label {
+  color: #c69a77;
+  font-size: 13px;
+  letter-spacing: 5px;
+  margin-bottom: 20px;
+}
+
+.informant-event .informant-role {
+  color: #e1c09d;
+  font-size: 34px;
+  font-weight: bold;
+  letter-spacing: 5px;
+  margin: 10px 0;
+}
+
+.informant-event .informant-name {
+  color: #fff;
+  font-size: 23px;
+  margin: 10px 0 25px;
+}
+
+.informant-event .informant-message {
+  color: #c9b9ac;
+  font-size: 15px;
+  margin: 12px 0;
+}
+
+.informant-event .informant-target {
+  color: #f0d3b2;
+  font-size: 28px;
+  font-weight: bold;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+.informant-event .informant-claim {
+  color: #ff7777;
+  font-size: 38px;
+  font-weight: bold;
+  letter-spacing: 3px;
+  margin: 15px 0;
+  overflow-wrap: anywhere;
+}
+
+.informant-event .informant-ending {
+  color: #b9a99d;
+  font-size: 14px;
+  margin-top: 25px;
+}
+
+.public-event {
+  color: #e2c29e;
+  text-align: center;
+  margin: 12px 0;
+  padding: 10px;
+  border: 1px solid #66584d;
+  border-radius: 6px;
+  background: #292329;
+}
+
+@media (max-width: 480px) {
+  body {
+    padding: 12px;
+  }
+
+  .panel {
+    padding: 18px;
+  }
+
+  #gameTitle {
+    font-size: 25px;
+  }
+
+  .informant-event .informant-role {
+    font-size: 29px;
+  }
+
+  .informant-event .informant-target {
+    font-size: 24px;
+  }
+
+  .informant-event .informant-claim {
+    font-size: 32px;
+  }
+}
