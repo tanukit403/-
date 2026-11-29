@@ -1535,6 +1535,24 @@ function showDayFinished() {
   });
 }
 
+// -------------------------
+// 処刑投票
+// -------------------------
+
+function startExecutionVote() {
+  executionVotes = [];
+  executionDeaths = [];
+  publicEvents = [];
+
+  showGame(
+    "処刑投票",
+    "生存者が順番に投票します。",
+    "EXECUTION VOTE"
+  );
+
+  executionVotePlayer(0);
+}
+
 function executionVotePlayer(index) {
   const alive = livingPlayers();
 
