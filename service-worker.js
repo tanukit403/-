@@ -1,4 +1,4 @@
-const CACHE_NAME = "werewolf-game-v5";
+const CACHE_NAME = "werewolf-game-v6";
 
 const FILES_TO_CACHE = [
   "./",
