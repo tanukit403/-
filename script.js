@@ -5,33 +5,35 @@ const $ = id => document.getElementById(id);
 // -------------------------
 
 const roles = [
+  // 村人陣営
   { name: "村人", faction: "村人陣営", desc: "特殊能力はありません。" },
-  { name: "人狼", faction: "人狼陣営", desc: "夜に襲撃先を選びます。" },
   { name: "占い師", faction: "村人陣営", desc: "夜に1人を占い、陣営を確認します。吸血鬼を占うと死亡させます。" },
   { name: "騎士", faction: "村人陣営", desc: "夜に1人を護衛します。自分自身も守れます。" },
   { name: "霊媒師", faction: "村人陣営", desc: "死亡者の役職を確認し、その役職に降霊できます。" },
-  { name: "狂人", faction: "人狼陣営", desc: "人狼陣営です。人狼の襲撃対象になりません。" },
   { name: "呪術師", faction: "村人陣営", desc: "処刑されたとき、生存者1人を道連れにします。" },
   { name: "恋人", faction: "村人陣営", desc: "恋人同士は互いを知っています。片方が死亡すると、もう片方も後を追います。" },
-  { name: "吸血鬼", faction: "独立陣営", desc: "処刑か占いでしか死亡しません。他陣営の勝利時に生存していれば勝利します。" },
-  { name: "サイコキラー", faction: "人狼陣営", desc: "夜に自分の家を訪れたプレイヤーを返り討ちにします。" },
   { name: "ハンター", faction: "村人陣営", desc: "ゲーム中1度だけ、夜に1人を攻撃できます。" },
   { name: "バカ", faction: "村人陣営", desc: "別の村人役職だと思い込んでいますが、能力は正常に働きません。" },
+  { name: "独裁者", faction: "村人陣営", desc: "ゲーム中1度だけ、昼の処刑者を独断で指定できます。" },
+  { name: "コスプレイヤー", faction: "村人陣営", desc: "夜に1人を護衛します。自分自身も守れます。占い結果は人狼陣営で、人狼の襲撃を受けません。" },
+
+  // 人狼陣営
+  { name: "人狼", faction: "人狼陣営", desc: "夜に襲撃先を選びます。" },
+  { name: "狂人", faction: "人狼陣営", desc: "人狼陣営です。人狼の襲撃対象になりません。" },
+  { name: "サイコキラー", faction: "人狼陣営", desc: "夜に自分の家を訪れたプレイヤーを返り討ちにします。" },
   { name: "工作員", faction: "人狼陣営", desc: "夜に1人を選び、占い師・騎士・ハンターの能力を妨害します。" },
-  { name: "密告者", faction: "人狼陣営", desc: "死亡時に1人を選び、陣営を偽って密告します。1/2で失敗し、本当の役職を伝えてしまいます。" },
-  { name: "殉教者", faction: "独立陣営", desc: "人狼の襲撃・道連れ・処刑で死亡した場合、他陣営の勝利時に勝利します。" }
+  { name: "黒幕", faction: "人狼陣営", desc: "占い・霊媒結果は村人。ほかのプレイヤーへの占い結果を50%で偽装します。自身への占い偽装は3回まで。死亡すると生存中の人狼陣営全員を道連れにします。" },
+  { name: "呪われし者", faction: "人狼陣営", desc: "最初は人狼の仲間として表示されず、襲撃投票にも参加しません。通常の人狼が全滅すると人狼に変化します。" },
+
+  // 独立陣営
+  { name: "吸血鬼", faction: "独立陣営", desc: "処刑か占いでしか死亡しません。他陣営の勝利時に生存していれば勝利します。" },
+  { name: "殉教者", faction: "独立陣営", desc: "人狼の襲撃・道連れ・処刑で死亡した場合、他陣営の勝利時に勝利します。" },
+  { name: "復讐者", faction: "独立陣営", desc: "1夜目に復讐対象を1人選び、そのプレイヤーが死亡すると単独勝利します。" },
+  { name: "ギャンブラー", faction: "独立陣営", desc: "1夜目に勝利すると予想する陣営を選び、その陣営が勝利すると単独勝利します。" },
+  { name: "ゾンビ", faction: "独立陣営", desc: "夜に生存者1人を感染させます。生存者全員を感染させると単独勝利します。" }
 ];
 
 const roleByName = name => roles.find(role => role.name === name);
-
-const villageDisguises = [
-  "占い師",
-  "騎士",
-  "霊媒師",
-  "呪術師",
-  "恋人",
-  "ハンター"
-];
 
 let counts = {};
 
@@ -69,6 +71,9 @@ let nightDeaths = [];
 let executionDeaths = [];
 let pendingInformants = [];
 let publicEvents = [];
+
+let dictatorUses = {};
+let dictatorTargets = {};
 
 let timerInterval = null;
 let timerSeconds = 300;
@@ -178,9 +183,34 @@ function createPlayerInputs() {
 function createRoleSettings() {
   $("roleSettings").innerHTML = "";
 
+  const factionOrder = {
+    "人狼陣営": 0,
+    "村人陣営": 1,
+    "独立陣営": 2
+  };
+
+  let currentFaction = "";
+
   roles
     .filter(role => role.name !== "村人")
+    .sort((a, b) =>
+      factionOrder[a.faction] - factionOrder[b.faction]
+    )
     .forEach(role => {
+
+      // 陣営が切り替わったら小見出しを追加
+      if (currentFaction !== role.faction) {
+        currentFaction = role.faction;
+
+        const heading = document.createElement("h3");
+        heading.textContent = `【${role.faction}】`;
+        heading.style.margin = "20px 0 12px";
+        heading.style.paddingBottom = "6px";
+        heading.style.borderBottom = "1px solid rgba(215, 185, 149, 0.4)";
+
+        $("roleSettings").appendChild(heading);
+      }
+
       const row = document.createElement("div");
       row.className = "role-setting";
       row.style.display = "flex";
@@ -346,6 +376,20 @@ function startGame() {
     }
   });
 
+  const availableVillageDisguises = roles
+  .filter(role =>
+    role.faction === "村人陣営" &&
+    !["村人", "恋人", "バカ"].includes(role.name) &&
+    (counts[role.name] || 0) > 0
+  )
+  .map(role => role.name);
+
+if (counts["バカ"] > 0 && availableVillageDisguises.length === 0) {
+  $("message").textContent =
+    "バカの偽装対象になる村人役職を1人以上設定してください。";
+  return;
+}
+
   if (deck.length > names.length) {
     $("message").textContent = "役職の人数が参加人数を超えています。";
     return;
@@ -374,7 +418,7 @@ function startGame() {
       name,
       role,
       shownRole: role === "バカ"
-        ? randomItem(villageDisguises)
+        ? randomItem(availableVillageDisguises)
         : null,
       alive: true,
       lover: null,
@@ -400,6 +444,8 @@ function startGame() {
   hunterUsed = [];
   pendingInformants = [];
   publicEvents = [];
+  dictatorUses = {};
+  dictatorTargets = {};
 
   setupScreen.classList.add("hidden");
   gameScreen.classList.add("hidden");
@@ -445,6 +491,16 @@ function showRole() {
   if (player.lover) {
     description += `\nあなたの恋人は ${player.lover} さんです。`;
   }
+
+  if (player.role === "人狼") {
+  const allies = players
+    .filter(p => p.role === "人狼" && p !== player)
+    .map(p => p.name);
+
+  description += allies.length
+    ? `\n仲間の人狼：${allies.join("、")} さん`
+    : "\n仲間の人狼はいません。";
+}
 
   $("roleDescription").textContent = description;
 
@@ -591,6 +647,57 @@ function hasNightAbility(player) {
   return false;
 }
 
+// 独裁者
+function dictatorAction(player) {
+  if ((dictatorUses[player.name] || 0) >= 3) {
+    suspicionAction(player, nextNightPlayer);
+    return;
+  }
+
+  showGame(
+    `第${dayNumber}夜`,
+    "独裁を行いますか？",
+    "DICTATOR"
+  );
+
+  addButton("独裁する", () => {
+    const candidates = livingPlayers().filter(p => p !== player);
+
+    const list = document.createElement("div");
+    list.className = "choice-list";
+
+    candidates.forEach(target => {
+      const button = document.createElement("button");
+      button.textContent = target.name;
+
+      button.addEventListener("click", () => {
+        dictatorTargets[player.name] = target.name;
+        dictatorUses[player.name] =
+          (dictatorUses[player.name] || 0) + 1;
+
+        nextNightPlayer();
+      });
+
+      list.appendChild(button);
+    });
+
+    const cancelButton = document.createElement("button");
+    cancelButton.textContent = "やっぱりしない";
+
+    cancelButton.addEventListener("click", () => {
+      suspicionAction(player, nextNightPlayer);
+    });
+
+    list.appendChild(cancelButton);
+    $("gameContent").innerHTML = "";
+    $("gameContent").appendChild(list);
+  });
+
+  addButton("独裁しない", () => {
+    suspicionAction(player, nextNightPlayer);
+  });
+}
+
 function showPrivateNightAction(player) {
   showGame(
     `第${dayNumber}夜`,
@@ -604,8 +711,10 @@ function showPrivateNightAction(player) {
     return;
   }
 
-  // 2夜目以降は、夜の能力がある役職だけ能力行動を行う
-  if (player.role === "人狼") {
+  // 独裁者
+  if (player.role === "独裁者") {
+    dictatorAction(player);
+  } else if (player.role === "人狼") {
     wolfAction(player);
   } else if (hasNightAbility(player)) {
     roleAction(player);
@@ -749,17 +858,17 @@ function seerAction(player, isBaka) {
           "独立陣営です。"
         ]);
       } else if (target.role === "吸血鬼") {
-        result = "吸血鬼です。";
-        seerTargets.push(target.name);
-      } else if (target.role === "バカ") {
-        result = "村人です。";
-      } else if (isWolfTeam(target)) {
-        result = "人狼陣営です。";
-      } else if (isVillage(target)) {
-        result = "村人陣営です。";
-      } else {
-        result = "独立陣営です。";
-      }
+  result = "吸血鬼です。";
+  seerTargets.push(target.name);
+} else if (target.role === "バカ" || target.role === "狂人") {
+  result = "村人です。";
+} else if (isWolfTeam(target)) {
+  result = "人狼陣営です。";
+} else if (isVillage(target)) {
+  result = "村人陣営です。";
+} else {
+  result = "独立陣営です。";
+}
 
       showGame(
         "占い結果",
@@ -1394,25 +1503,36 @@ function showDayFinished() {
     "VOTING"
   );
 
-  addButton("投票へ進む", startExecutionVote);
-}
+  addButton("投票へ進む", () => {
+    const dictatorTarget = Object.values(dictatorTargets)
+      .find(name => {
+        const target = findPlayer(name);
+        return target && target.alive;
+      });
 
-// -------------------------
-// 処刑投票
-// -------------------------
+    if (dictatorTarget) {
+      const target = findPlayer(dictatorTarget);
 
-function startExecutionVote() {
-  executionVotes = [];
-  executionDeaths = [];
-  publicEvents = [];
+      // 指定を消去して、次の日に持ち越さない
+      dictatorTargets = {};
 
-  showGame(
-    "処刑投票",
-    "生存者が順番に投票します。",
-    "EXECUTION VOTE"
-  );
+      showGame(
+        "独裁執行",
+        `${target.name}さんが独裁者によって処刑されます。`,
+        "DICTATOR"
+      );
 
-  executionVotePlayer(0);
+      addButton("処刑を実行", () => {
+      processExecution(target);
+      });
+      
+      return;
+    }
+
+    // 生存している指定対象がいなければ通常投票
+    dictatorTargets = {};
+    startExecutionVote();
+  });
 }
 
 function executionVotePlayer(index) {
@@ -1482,11 +1602,16 @@ function finishExecutionVote() {
   }
 
   const executed = findPlayer(tied[0]);
+  processExecution(executed);
+}
 
+// 処刑共通処理
+function processExecution(executed) {
   deathPhase = "execution";
 
   killPlayer(executed, "処刑");
 
+  // 呪術師なら道連れを発動
   if (
     executed.role === "呪術師" &&
     livingPlayers().length > 0
@@ -1641,6 +1766,28 @@ function endGame(winners) {
 // -------------------------
 // ボタン接続
 // -------------------------
+
+$("playerMinus").style.minWidth = "34px";
+$("playerMinus").style.padding = "6px";
+
+$("playerPlus").style.minWidth = "34px";
+$("playerPlus").style.padding = "6px";
+
+$("playerCount").style.width = "48px";
+$("playerCount").style.textAlign = "center";
+$("playerCount").style.padding = "6px 2px";
+
+$("playerMinus").addEventListener("click", () => {
+  const count = Number($("playerCount").value) || 5;
+  $("playerCount").value = Math.max(3, count - 1);
+  createPlayerInputs();
+});
+
+$("playerPlus").addEventListener("click", () => {
+  const count = Number($("playerCount").value) || 5;
+  $("playerCount").value = Math.min(15, count + 1);
+  createPlayerInputs();
+});
 
 $("playerCount").addEventListener("change", () => {
   $("playerCount").value = Math.max(

@@ -328,3 +328,38 @@ button:disabled {
     font-size: 32px;
   }
 }
+
+.player-count-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(215, 185, 149, 0.25);
+  border-radius: 10px;
+}
+
+.player-count-control label {
+  font-size: 1.1em;
+  font-weight: bold;
+  white-space: nowrap;
+  margin: 0;
+}
+
+.player-count-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.player-count-controls input {
+  width: 48px;
+  min-width: 48px;
+  text-align: center;
+}
+
+.player-count-controls button {
+  min-width: 34px;
+  padding: 6px;
+}

@@ -16,15 +16,24 @@
 <body>
   <header>
     <h1>WEREWOLF</h1>
-    <p>THE NIGHT IS COMING</p>
+    <p>～騙し騙され、迎える夜明け～</p>
   </header>
 
   <main>
     <section id="setupScreen" class="panel">
       <h2>GAME SETUP</h2>
 
-      <label>参加人数</label>
-      <input id="playerCount" type="number" min="3" max="15" value="5">
+      <h3>参加者設定</h3>
+
+    <div class="role-setting player-count-control">
+  <label for="playerCount">参加人数</label>
+
+  <div class="player-count-controls">
+    <button type="button" id="playerMinus">－</button>
+    <input id="playerCount" type="number" min="3" max="15" value="5">
+    <button type="button" id="playerPlus">＋</button>
+  </div>
+</div>
 
       <h3>プレイヤー名</h3>
       <div id="playerNames"></div>
